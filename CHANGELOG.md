@@ -1,5 +1,11 @@
 # @laudrohq/site-kit
 
+## 0.12.3
+
+### Patch Changes
+
+- First release from the laudro/site-kit repo. No code change.
+
 ## 0.12.2
 
 ### Patch Changes
