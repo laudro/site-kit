@@ -6,3 +6,9 @@
  */
 export { useFormToken, useLaudroForm, useRbForm, type FormStatus } from "./client/form";
 export { sendTrack, usePageView } from "./client/track";
+export {
+  postReservation,
+  useInstantReservation,
+  type ReservationStatus,
+  type UseInstantReservationOptions,
+} from "./client/reservation";

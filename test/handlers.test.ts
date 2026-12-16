@@ -221,7 +221,7 @@ describe("createFormHandler", () => {
     expect(b1.errors[0].path).toBe("phone");
     expect(b1.type).toBe("about:blank");
     expect(b1.detail).toBe(
-      "Check the phone number. Use the international format, for example +372 5555 0000. An Estonian number without +372 also works.",
+      "Check the phone number. Use the international format, for example +372 5555 0000. A number without a country code is read in the restaurant's country.",
     );
     expect(b1.errors[0].code).toBe("invalid_phone");
 
