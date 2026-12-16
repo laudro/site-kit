@@ -2,6 +2,9 @@ import { fieldErrorsFromIssues, validationDetail, type ZodIssueLike } from "@lau
 import {
   BookingTimesQuery,
   LaudroApiError,
+  LaudroReservationError,
+  LaudroReservationOutcomeUnknownError,
+  ReservationAvailabilityQuery,
   signFormToken,
   TrackEvent,
   type LaudroClient,
@@ -167,6 +170,132 @@ export function createBookingTimesHandler(o: BookingTimesHandlerOptions) {
       return json(await rb.booking.times(parsed.data), 200);
     } catch (e) {
       return apiFailure(e);
+    }
+  };
+}
+
+export interface ReservationAvailabilityHandlerOptions {
+  client: () => LaudroClient | null;
+  /** API base URL for problem `type` links. Default: `LAUDRO_API_URL`. */
+  apiUrl?: string;
+}
+
+/**
+ * Route handler for `/api/reservation-availability?date=&party_size=&location_id=&area=`: the
+ * free start times for an instant reservation, with the restaurant `timezone`. Read only,
+ * never cached. Advice only: the booking checks again.
+ *
+ * ```ts
+ * // app/api/reservation-availability/route.ts
+ * export const GET = createReservationAvailabilityHandler({ client: getRb });
+ * ```
+ */
+export function createReservationAvailabilityHandler(o: ReservationAvailabilityHandlerOptions) {
+  return async function GET(req: Request): Promise<Response> {
+    if (!sameOrigin(req)) return problem(403, "Cross-site request");
+    const rb = o.client();
+    if (!rb) return problem(503, "Site is not configured");
+    const q = new URL(req.url).searchParams;
+    const parsed = ReservationAvailabilityQuery.safeParse({
+      date: q.get("date") ?? undefined,
+      party_size: q.get("party_size") ?? undefined,
+      location_id: q.get("location_id") ?? undefined,
+      area: q.get("area") ?? undefined,
+    });
+    if (!parsed.success) return zodProblem(parsed.error, o.apiUrl);
+    try {
+      return json(await rb.reservations.availability(parsed.data), 200, {
+        "cache-control": "no-store, private",
+      });
+    } catch (e) {
+      return apiFailure(e);
+    }
+  };
+}
+
+export interface ReservationHandlerOptions {
+  client: () => LaudroClient | null;
+  /** API base URL for problem `type` links. Default: `LAUDRO_API_URL`. */
+  apiUrl?: string;
+  /** Max body size in bytes. Default 16 KB. */
+  maxBytes?: number;
+}
+
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,128}$/;
+
+/**
+ * Route handler for an instant reservation. The browser posts JSON with an `Idempotency-Key`
+ * header (one per form open, the same on every retry); the answer is a small browser-safe JSON:
+ *
+ * - 201 `{ status: "confirmed", reference, id }`
+ * - 409 `{ error: "slot_taken", alternatives }`, the guest picks another time
+ * - 409 `{ error: "unavailable" }`, instant booking is off: use the request form
+ * - 422 `{ error: "too_large" }`, party too large: use the request form
+ * - 503 `{ error: "unknown", idempotencyKey }`, the outcome is unknown: replay with the same key
+ * - 422 problem with `errors` for fields (the email is required)
+ *
+ * Never logs the body: it holds names and emails.
+ *
+ * ```ts
+ * // app/api/reservation/route.ts
+ * export const POST = createReservationHandler({ client: getRb });
+ * ```
+ */
+export function createReservationHandler(o: ReservationHandlerOptions) {
+  const max = o.maxBytes ?? 16 * 1024;
+  return async function POST(req: Request): Promise<Response> {
+    if (!sameOrigin(req)) return problem(403, "Cross-site form post");
+    const type = req.headers.get("content-type") ?? "";
+    if (!type.includes("application/json")) return problem(415, "Send JSON");
+    const key = req.headers.get("idempotency-key")?.trim() ?? "";
+    if (!IDEMPOTENCY_KEY.test(key)) {
+      return problem(400, "Idempotency-Key required", {
+        detail: "Send an Idempotency-Key header: one id per booking attempt, the same on a retry.",
+      });
+    }
+    const rb = o.client();
+    if (!rb) return problem(503, "Site is not configured");
+    const text = await readLimited(req, max);
+    if (text === null) return problem(413, "Body too large");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return problem(400, "Invalid JSON");
+    }
+    const email = (body as { email?: unknown } | null)?.email;
+    if (typeof email !== "string" || email.trim() === "") {
+      return zodProblem(
+        {
+          name: "ZodError",
+          issues: [
+            { path: ["email"], code: "invalid_type", message: "Required", input: undefined },
+          ],
+        },
+        o.apiUrl,
+      );
+    }
+    const ip = visitorIp(req);
+    try {
+      const created = await rb.reservations.create(body as never, {
+        idempotencyKey: key,
+        ...(ip ? { ip } : {}),
+      });
+      return json({ status: "confirmed", reference: created.reference, id: created.id }, 201);
+    } catch (e) {
+      if (isZodError(e)) return zodProblem(e, o.apiUrl);
+      if (e instanceof LaudroReservationError) {
+        if (e.code === "slot_taken") {
+          return json({ error: "slot_taken", alternatives: e.alternatives }, 409);
+        }
+        if (e.code === "instant_unavailable") return json({ error: "unavailable" }, 409);
+        if (e.code === "too_large") return json({ error: "too_large" }, 422);
+        return json({ error: "mismatch" }, 409);
+      }
+      if (e instanceof LaudroApiError) return apiFailure(e);
+      // Anything else after the request left: the booking may exist. Never say it failed.
+      const k = e instanceof LaudroReservationOutcomeUnknownError ? e.idempotencyKey : key;
+      return json({ error: "unknown", idempotencyKey: k }, 503);
     }
   };
 }

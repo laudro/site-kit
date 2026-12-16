@@ -45,6 +45,18 @@ const status = openStatus(hours.locations[0]!);
 const text = describeOpenStatus(status, "en", hours.locations[0]!.timezone);
 ```
 
+## Instant reservations
+
+When `site.reservations.instant` (or a location's `reservations.instant`) is true and the party fits `max_party`, a guest can book at once. Check it with `instantFor(siteOrLocation, partySize)`. Otherwise keep the booking request form, which is a request and never a booking.
+
+```ts
+// app/api/reservation/route.ts and app/api/reservation-availability/route.ts
+export const POST = createReservationHandler({ client });
+export const GET = createReservationAvailabilityHandler({ client });
+```
+
+In a client component, `useInstantReservation({ action, tokenUrl, lang, timezone, build })` keeps one idempotency key for the form, so a retry never books twice. It keeps the guest's input when a time is taken and lists `alternatives` (formatted in the restaurant `timezone` and the guest language). When `fallback` is `"request"` (instant booking is off or the party is too large), show the request form. An unknown outcome is replayed once with the same key; if it stays unknown, `status` is `"retry"`. The email is required. Nothing is held while the guest types. Words: `reservationWords(lang)`.
+
 ## More
 
 - Docs: https://developers.laudro.app/docs/site-starter

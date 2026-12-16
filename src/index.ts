@@ -112,6 +112,17 @@ export {
   maxBookingDate,
   partyLimits,
 } from "./booking";
+export {
+  createReservationSession,
+  formatAlternatives,
+  instantFor,
+  reservationWords,
+  type ReservationReply,
+  type ReservationResult,
+  type ReservationSend,
+  type ReservationSessionOptions,
+  type ReservationWords,
+} from "./reservations";
 export { budgetToCents, EVENT_KINDS, packagePriceLabel } from "./event-request";
 export {
   cleanInt,

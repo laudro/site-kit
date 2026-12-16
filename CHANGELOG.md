@@ -1,5 +1,11 @@
 # @laudrohq/site-kit
 
+## 0.13.0
+
+### Minor Changes
+
+- Instant reservations: `instantFor`, `formatAlternatives`, `reservationWords`, `createReservationSession`, the route handlers `createReservationHandler` and `createReservationAvailabilityHandler`, and the hook `useInstantReservation`. Needs `@laudrohq/sdk` 0.11.0 and `@laudrohq/contracts` 0.5.0.
+
 ## 0.12.3
 
 ### Patch Changes
