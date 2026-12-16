@@ -85,9 +85,6 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ],
-    "overrides": {
-      "@laudrohq/sdk": "link:../sdk"
-    }
+    ]
   }
 }
