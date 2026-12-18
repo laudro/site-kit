@@ -36,6 +36,10 @@ export const dynamic = "force-dynamic";
 export const POST = createFormHandler({ client, kind: "booking" });
 ```
 
+`createFormHandler` passes a refusal of the API on to the browser as the API's problem with the same status (400, 409 `form_expired`, 422, 429). It answers 201 only when the API stored the form.
+
+`createFormTokenHandler` signs the form token with `@laudrohq/sdk` 0.12.0 or later (token version 2), so a form opened before a site secret rotation still arrives during the 24-hour overlap. When the API answers 409 `form_expired`, `useLaudroForm` and `useInstantReservation` get one fresh token and send once more (the reservation with the same idempotency key). If that is refused too, they show a "please reload the page" message (`dictionary(lang).form.expired`).
+
 A data helper in a page:
 
 ```ts

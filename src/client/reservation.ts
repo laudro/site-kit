@@ -63,13 +63,16 @@ export interface UseInstantReservationOptions {
  * input stays after a taken time (`alternatives` lists nearby ones). When instant booking is off
  * or the party is too large, `fallback` is `"request"`: show the request form instead. An
  * unknown outcome is replayed once with the same key and body; if still unknown, `status` is
- * `"retry"`. A booking is `"confirmed"` only when the API said so. Nothing is held while typing.
+ * `"retry"`. A `form_expired` answer is sent once more with a fresh form token and the same key;
+ * if it is refused again, `message` asks the guest to reload the page. A booking is
+ * `"confirmed"` only when the API said so. Nothing is held while typing.
  */
 export function useInstantReservation(o: UseInstantReservationOptions) {
   const d = dictionary(o.lang);
   const words = reservationWords(o.lang);
   const token = useFormToken(o.tokenUrl);
   const getToken = token.get;
+  const refreshToken = token.refresh;
   const [status, setStatus] = useState<ReservationStatus>("idle");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
@@ -116,7 +119,8 @@ export function useInstantReservation(o: UseInstantReservationOptions) {
         setMessage(failureMessage(d.form, o.phone));
         return;
       }
-      const r = await session.submit({ ...body, t });
+      // On `form_expired` the session gets one fresh token and sends once more with the same key.
+      const r = await session.submit({ ...body, t }, { freshToken: refreshToken });
       switch (r.kind) {
         case "confirmed":
           setReference(r.reference);
@@ -151,12 +155,20 @@ export function useInstantReservation(o: UseInstantReservationOptions) {
           focusFirst(form, failure.errors);
           return;
         }
+        case "form_expired":
+          // Still refused after one fresh token: ask the guest to reload the page.
+          setMessage(
+            submitFailure({ status: 409, fieldErrors: {}, code: "form_expired" }, d.form, o.phone)
+              .message,
+          );
+          setStatus("error");
+          return;
         default:
           setMessage(submitFailure({ status: r.status, fieldErrors: {} }, d.form, o.phone).message);
           setStatus("error");
       }
     },
-    [d, getToken, o, session, status, words],
+    [d, getToken, o, refreshToken, session, status, words],
   );
 
   return {
