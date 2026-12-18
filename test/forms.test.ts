@@ -137,6 +137,17 @@ describe("submitFailure", () => {
     ],
     ["422 without fields", { status: 422, fieldErrors: {} }, { errors: {}, message: f.failed }],
     ["429", { status: 429, fieldErrors: {} }, { errors: {}, message: f.rateLimited }],
+    [
+      "409 form_expired (after the one retry)",
+      { status: 409, fieldErrors: {}, problem: { type: "https://x/problems/form_expired" } },
+      { errors: {}, message: f.expired },
+    ],
+    [
+      "form_expired code from the reservation form",
+      { status: 409, fieldErrors: {}, code: "form_expired" },
+      { errors: {}, message: f.expired },
+    ],
+    ["409 other", { status: 409, fieldErrors: {} }, { errors: {}, message: f.failed }],
     ["500", { status: 500, fieldErrors: {} }, { errors: {}, message: f.failed }],
   ])("%s", (_n, res, expected) => {
     expect(submitFailure(res, f, null)).toEqual(expected);

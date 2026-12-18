@@ -43,6 +43,21 @@ const refusal = (
   );
 
 describe("createReservationHandler", () => {
+  it("passes a form_expired refusal on as the 409 problem (nothing was booked)", async () => {
+    const problem = {
+      type: "https://api.example.com/problems/form_expired",
+      title: "The form expired",
+      status: 409,
+    };
+    const create = vi.fn(async () => {
+      throw new LaudroApiError(409, problem, undefined, problem);
+    });
+    const res = await createReservationHandler({ client: () => client(create) })(post(body()));
+    expect(res.status).toBe(409);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    expect(await res.json()).toEqual(problem);
+  });
+
   it("confirms and passes location_id, ip and the browser Idempotency-Key", async () => {
     const create = vi.fn(async () => ({ id: "i1", status: "confirmed", reference: "R-1" }));
     const POST = createReservationHandler({ client: () => client(create) });
