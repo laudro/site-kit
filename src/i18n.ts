@@ -110,6 +110,8 @@ export interface Dictionary {
     rateLimited: string;
     failed: string;
     failedCall: (phone: string) => string;
+    /** The form token stayed refused after one retry with a fresh one: reload the page. */
+    expired: string;
     eventDate: string;
     guests: string;
     kind: string;
@@ -266,6 +268,7 @@ function build(lang: string, siteOverrides?: PackFile): Dictionary {
       rateLimited: t("form.rateLimited"),
       failed: t("form.failed"),
       failedCall: (phone) => f("form.failedCall", { phone }),
+      expired: t("form.expired"),
       eventDate: t("form.eventDate"),
       guests: t("form.guests"),
       kind: t("form.kind"),

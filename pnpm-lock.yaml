@@ -12,8 +12,8 @@ importers:
         specifier: ^1.5.0
         version: 1.5.0
       '@laudrohq/sdk':
-        specifier: ^0.11.0
-        version: 0.11.0
+        specifier: ^0.12.0
+        version: 0.12.0
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
@@ -612,8 +612,8 @@ packages:
   '@laudrohq/contracts@0.5.0':
     resolution: {integrity: sha512-23DWX9kEqIrhV8W7wh0OXRar7jU2GM8vdmm3QydorATaVA//ZJdtgRyKoNKwvrYw7LmWVyJbJPS7fA7NeW9INA==}
 
-  '@laudrohq/sdk@0.11.0':
-    resolution: {integrity: sha512-Ityw1qEOlJX8YzqkT8Bn1z+tO0N1Nf0hDGAI8hqem5vLk1DefLXli+p7Re1CMFdkEWAgqO9mPz+3TYSLIyhlNg==}
+  '@laudrohq/sdk@0.12.0':
+    resolution: {integrity: sha512-6nt3ZRyBGJ/YlIDuprc1XEFoqSgiBiMCkVEvF10wTvWSpMyVdxzzTX3kDvlsva8JDHY7+BRNbLsa4BnBnlSkeQ==}
     engines: {node: '>=22.12.0'}
 
   '@manypkg/find-root@3.1.0':
@@ -2379,7 +2379,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@laudrohq/sdk@0.11.0':
+  '@laudrohq/sdk@0.12.0':
     dependencies:
       server-only: 0.0.1
       zod: 4.6.7

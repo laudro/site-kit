@@ -175,6 +175,51 @@ describe("createReservationSession", () => {
     expect(await session(send).submit(BODY)).toEqual({ kind: "error", status: 429 });
   });
 
+  it("a reservation that gets form_expired retries once with the same key", async () => {
+    const expired = {
+      status: 409,
+      body: {
+        type: "https://api.laudro.app/problems/form_expired",
+        title: "The form expired",
+        status: 409,
+      },
+    };
+    const send = vi
+      .fn<ReservationSend>()
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce(ok());
+    const freshToken = vi.fn(async () => "fresh");
+    const s = session(send);
+    const r = await s.submit({ ...BODY, t: "old" }, { freshToken });
+    expect(r).toEqual({ kind: "confirmed", reference: "R-1", id: "i1" });
+    expect(freshToken).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls).toEqual([
+      [{ ...BODY, t: "old" }, "k1"],
+      [{ ...BODY, t: "fresh" }, "k1"],
+    ]);
+
+    // A second form_expired is not sent again: the form asks the guest to reload the page.
+    const again = vi.fn<ReservationSend>(async () => expired);
+    const s2 = session(again);
+    expect(await s2.submit({ ...BODY, t: "old" }, { freshToken })).toEqual({
+      kind: "form_expired",
+    });
+    expect(again.mock.calls.map((c) => c[1])).toEqual(["k1", "k1"]);
+    // The guest sends the same booking again (e.g. after the message): still the same key.
+    again.mockResolvedValueOnce(ok());
+    await s2.submit({ ...BODY, t: "newer" });
+    expect(again.mock.calls.at(-1)?.[1]).toBe("k1");
+  });
+
+  it("form_expired without a way to get a fresh token is returned at once", async () => {
+    const send = vi.fn<ReservationSend>(async () => ({
+      status: 409,
+      body: { type: "https://api.laudro.app/problems/form_expired", title: "x", status: 409 },
+    }));
+    expect(await session(send).submit(BODY)).toEqual({ kind: "form_expired" });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("does not report confirmed for a 2xx without the confirmed status", async () => {
     const send = vi.fn<ReservationSend>(async () => ({ status: 200, body: { status: "new" } }));
     expect((await session(send).submit(BODY)).kind).toBe("error");

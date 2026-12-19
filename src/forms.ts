@@ -73,18 +73,34 @@ const FIELD_CODE_TEXT: Record<
 };
 
 /**
+ * True when the API refused the form token: 409 with problem type `.../problems/form_expired`
+ * (or `code: "form_expired"`). Nothing was stored. Get a fresh token and send once more.
+ */
+export function isFormExpired(res: object): boolean {
+  const r = res as { status?: unknown; problem?: { type?: unknown } | null; code?: unknown };
+  if (r.status !== 409) return false;
+  if (r.code === "form_expired") return true;
+  const type = r.problem?.type;
+  return typeof type === "string" && /\/form_expired$/.test(type);
+}
+
+/**
  * What to show after the site's route answered with an error: 422 with field errors marks those
- * fields, 429 says too many tries, anything else is the general failure.
+ * fields, 429 says too many tries, `form_expired` (still there after the one retry with a fresh
+ * token) asks to reload the page, anything else is the general failure.
  */
 export function submitFailure(
   res: {
     status: number;
     fieldErrors: Record<string, unknown>;
-    problem?: { errors?: { path: string; code: string }[] } | null;
+    problem?: { type?: string; errors?: { path: string; code: string }[] } | null;
+    /** A machine code, when the caller has one instead of a problem (the reservation form). */
+    code?: string;
   },
   form: Dictionary["form"],
   phone: string | null | undefined,
 ): { errors: Record<string, string>; message: string | null } {
+  if (isFormExpired(res)) return { errors: {}, message: form.expired };
   if (res.status === 422 && Object.keys(res.fieldErrors).length > 0) {
     const codes: Record<string, string> = {};
     for (const e of res.problem?.errors ?? []) codes[e.path.split(".")[0] ?? e.path] ??= e.code;

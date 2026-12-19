@@ -1,4 +1,5 @@
 import type { ReservationsConfig, ReservationTime } from "@laudrohq/contracts";
+import { isFormExpired } from "./forms";
 import { intlLocale, messages, format } from "./messages";
 
 /**
@@ -86,7 +87,17 @@ export type ReservationResult =
   /** The outcome is still unknown after one replay: the guest may try again. Not a failure, not a booking. */
   | { kind: "unknown" }
   | { kind: "invalid"; status: number; errors: { path: string; code: string }[] }
+  /** The form token was refused (409 `form_expired`), also after one fresh token: reload the page. Nothing was booked. */
+  | { kind: "form_expired" }
   | { kind: "error"; status: number };
+
+export interface ReservationSubmitOptions {
+  /**
+   * Gets a new form token after a `form_expired` answer. The request is then sent once more with
+   * that token and the same Idempotency-Key. Without it, `form_expired` is returned at once.
+   */
+  freshToken?: () => Promise<string | null>;
+}
 
 export interface ReservationSessionOptions {
   send: ReservationSend;
@@ -117,6 +128,7 @@ function classify(reply: ReservationReply): ReservationResult | "unknown" {
   if (b.error === "unavailable") return { kind: "fallback", reason: "unavailable" };
   if (b.error === "too_large") return { kind: "fallback", reason: "too_large" };
   if (b.error === "unknown") return "unknown";
+  if (isFormExpired({ status: reply.status, problem: b })) return { kind: "form_expired" };
   if (reply.status === 422 && Array.isArray(b.errors) && b.errors.length > 0) {
     return { kind: "invalid", status: 422, errors: b.errors as { path: string; code: string }[] };
   }
@@ -125,13 +137,21 @@ function classify(reply: ReservationReply): ReservationResult | "unknown" {
   return { kind: "error", status: reply.status };
 }
 
+/** The body as text for "did the guest change it?": without the form token `t`, which is not the guest's input. */
+function bodyText(body: Record<string, unknown>): string {
+  const { t: _t, ...rest } = body;
+  return JSON.stringify(rest);
+}
+
 /**
  * One instant-reservation attempt series for one form open. It owns the Idempotency-Key:
  * the same key and body for every retry, so a booking is never made twice. After a definite
- * refusal (nothing was booked) a changed body gets a fresh key. An unknown outcome is replayed
- * once on its own with the same key and body; if it stays unknown, `submit` again replays that
- * same held request, whatever the form says by then. It never reports a booking unless the
- * route said `confirmed`. Holds nothing on the server while the guest types.
+ * refusal (nothing was booked) a changed body gets a fresh key; a new form token `t` alone is
+ * not a change. An unknown outcome is replayed once on its own with the same key and body; if
+ * it stays unknown, `submit` again replays that same held request, whatever the form says by
+ * then. A `form_expired` answer is sent once more with a fresh token (`freshToken`) and the same
+ * key. It never reports a booking unless the route said `confirmed`. Holds nothing on the server
+ * while the guest types.
  */
 export function createReservationSession(o: ReservationSessionOptions) {
   const newKey = o.newKey ?? (() => crypto.randomUUID());
@@ -155,19 +175,30 @@ export function createReservationSession(o: ReservationSessionOptions) {
     get key() {
       return key;
     },
-    async submit(body: Record<string, unknown>): Promise<ReservationResult> {
+    async submit(
+      body: Record<string, unknown>,
+      opts: ReservationSubmitOptions = {},
+    ): Promise<ReservationResult> {
       let useBody = body;
       let useKey: string;
       if (held) {
         useBody = held.body;
         useKey = held.key;
       } else {
-        const text = JSON.stringify(body);
+        const text = bodyText(body);
         if (lastBody !== null && text !== lastBody) key = newKey();
         useKey = key;
         lastBody = text;
       }
       let r = await attempt(useBody, useKey);
+      if (r !== "unknown" && r.kind === "form_expired" && opts.freshToken) {
+        // Nothing was booked. Once more with a fresh token and the same key.
+        const t = await opts.freshToken().catch(() => null);
+        if (t) {
+          useBody = { ...useBody, t };
+          r = await attempt(useBody, useKey);
+        }
+      }
       if (r === "unknown" && !held) {
         o.onRecovering?.();
         await wait(1500);
@@ -178,7 +209,7 @@ export function createReservationSession(o: ReservationSessionOptions) {
         return { kind: "unknown" };
       }
       held = null;
-      lastBody = JSON.stringify(useBody);
+      lastBody = bodyText(useBody);
       return r;
     },
   };

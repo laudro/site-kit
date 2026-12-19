@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { LaudroApiError, type LaudroClient } from "@laudrohq/sdk/next";
+import { createClient, LaudroApiError, type LaudroClient } from "@laudrohq/sdk/next";
 import { describe, expect, it, vi } from "vitest";
 import {
   createFormHandler,
@@ -112,6 +112,61 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
   });
 
 describe("createFormHandler", () => {
+  // The real SDK client against a fake API: a refusal must reach the browser as the API's
+  // problem with its status, never as a 201 with an id.
+  const API = "https://api.example.com/v1";
+  const refusal = (status: number, code: string, extra: Record<string, unknown> = {}) => ({
+    type: `https://api.example.com/problems/${code}`,
+    title: code,
+    status,
+    ...extra,
+  });
+  it.each([
+    ["400 bad_request (honeypot, too fast)", 400, refusal(400, "bad_request")],
+    ["409 form_expired", 409, refusal(409, "form_expired")],
+    [
+      "422 validation",
+      422,
+      refusal(422, "validation", {
+        errors: [{ path: "email", code: "invalid_string", message: "Invalid email" }],
+      }),
+    ],
+    ["429 rate_limited", 429, refusal(429, "rate_limited")],
+  ])("passes an API refusal on as a problem, not 201: %s", async (_n, status, body) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: {
+            "content-type": "application/problem+json",
+            ...(status === 429 ? { "retry-after": "1" } : {}),
+          },
+        }),
+    );
+    const rb = createClient({
+      apiUrl: API,
+      secret: "lds_live_test",
+      fetch,
+      retry: { sleep: async () => undefined },
+    });
+    const common = { name: "Guest", email: "guest@example.com", hp: "", t: "1800000000.abc" };
+    const bodies = {
+      booking: { ...common, date: "2030-06-08", time: "19:00", party_size: 2 },
+      event: { ...common, event_date: "2030-06-08", guests: 20, kind: "birthday" },
+      contact: { ...common, message: "Hello" },
+    };
+    for (const kind of ["booking", "event", "contact"] as const) {
+      const res = await createFormHandler({ client: () => rb, kind })(post(bodies[kind]));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("content-type")).toBe("application/problem+json");
+      const got = (await res.json()) as { type: string; id?: string };
+      expect(got.type).toBe(body.type);
+      expect(got.id).toBeUndefined();
+    }
+    warn.mockRestore();
+  });
+
   it("answers 415 with a detail that says how to send the form", async () => {
     const create = vi.fn();
     const h = createFormHandler({ client: () => fakeClient(create), kind: "booking" });

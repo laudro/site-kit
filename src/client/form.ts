@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   clientFieldErrors,
   failureMessage,
+  isFormExpired,
   submitFailure,
   TOKEN_MAX_AGE_MS,
   TOKEN_MIN_AGE_MS,
@@ -43,15 +44,42 @@ export function createTokenHolder(
       pending = null;
     });
   }
-  async function get(): Promise<string | null> {
-    if (pending) await pending;
-    if (!fresh()) held = await fetchTok(url);
+  async function ready(): Promise<string | null> {
     if (!held) return null;
     const age = Date.now() - held.at;
     if (age < TOKEN_MIN_AGE_MS) await sleep(TOKEN_MIN_AGE_MS - age);
     return held.t;
   }
-  return { warm, get };
+  async function get(): Promise<string | null> {
+    if (pending) await pending;
+    if (!fresh()) held = await fetchTok(url);
+    return ready();
+  }
+  /** Drops the held token and fetches a new one (after a `form_expired` answer). */
+  async function refresh(): Promise<string | null> {
+    if (pending) await pending;
+    held = await fetchTok(url);
+    return ready();
+  }
+  return { warm, get, refresh };
+}
+
+/**
+ * Sends a form with the held token. When the API answers `form_expired` (409: the token is too
+ * old or signed with a key the site no longer has), it fetches one fresh token and sends once
+ * more. It never sends a third time: a second `form_expired` is returned, and `submitFailure`
+ * turns it into the "reload the page" message. Null when no token could be fetched.
+ */
+export async function sendWithToken<R extends object>(
+  token: { get: () => Promise<string | null>; refresh: () => Promise<string | null> },
+  send: (t: string) => Promise<R>,
+): Promise<R | null> {
+  const t = await token.get();
+  if (!t) return null;
+  const res = await send(t);
+  if (!isFormExpired(res)) return res;
+  const fresh = await token.refresh();
+  return fresh ? send(fresh) : res;
 }
 
 /**
@@ -60,10 +88,15 @@ export function createTokenHolder(
  * first focus or input in the form, and `get()` (before submit) if it is still missing. A
  * visitor who never touches the form costs no request.
  */
-export function useFormToken(url: string): { warm: () => void; get: () => Promise<string | null> } {
+export function useFormToken(url: string): {
+  warm: () => void;
+  get: () => Promise<string | null>;
+  /** A new token, after the API answered `form_expired`. */
+  refresh: () => Promise<string | null>;
+} {
   // One holder per url; `useMemo` keeps it across renders without reading a ref.
   const h = useMemo(() => createTokenHolder(url), [url]);
-  return { warm: h.warm, get: h.get };
+  return { warm: h.warm, get: h.get, refresh: h.refresh };
 }
 
 export type FormStatus = "idle" | "sending" | "sent" | "error";
@@ -93,6 +126,7 @@ export function useLaudroForm(o: UseLaudroFormOptions) {
   const d = dictionary(o.lang);
   const token = useFormToken(o.tokenUrl);
   const getToken = token.get;
+  const refreshToken = token.refresh;
   const [status, setStatus] = useState<FormStatus>("idle");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
@@ -121,13 +155,15 @@ export function useLaudroForm(o: UseLaudroFormOptions) {
       setErrors({});
       setMessage(null);
       setStatus("sending");
-      const t = await getToken();
-      if (!t) {
+      // On `form_expired` it gets one fresh token and sends once more.
+      const res = await sendWithToken({ get: getToken, refresh: refreshToken }, (t) =>
+        submitForm(o.action, { ...body, t }),
+      );
+      if (!res) {
         setStatus("error");
         setMessage(failureMessage(d.form, o.phone));
         return;
       }
-      const res = await submitForm(o.action, { ...body, t });
       if (res.ok) {
         setStatus("sent");
         o.onSent?.(res.data);
@@ -139,7 +175,7 @@ export function useLaudroForm(o: UseLaudroFormOptions) {
       setMessage(failure.message);
       focusFirst(form, failure.errors);
     },
-    [d, getToken, o, status],
+    [d, getToken, o, refreshToken, status],
   );
 
   const reset = useCallback(() => {
