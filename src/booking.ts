@@ -1,5 +1,6 @@
 import type { BookingLocation, HoursDay } from "@laudrohq/contracts";
 import { addDays, capitalize, formatDayMonth, formatShortDate } from "./format";
+import { cleanText } from "./forms";
 import { isoWeekday } from "./hours";
 import { dictionary } from "./i18n";
 import type { SiteLang } from "./lang";
@@ -121,7 +122,16 @@ interface BookingFields {
   phone?: string | undefined;
 }
 
-/** Booking request body from cleaned field values; required text defaults to "". */
+/** `{ [key]: value }` with the value trimmed; `{}` when it is missing or blank. */
+function optionalField(key: string, v: string | undefined): Record<string, string> {
+  const s = cleanText(v);
+  return s === undefined ? {} : { [key]: s };
+}
+
+/**
+ * Booking request body from cleaned field values; required text defaults to "". A missing or
+ * blank phone sends no `phone` key: the API takes a phone, an email or both, and refuses `""`.
+ */
 export function bookingPayload(
   locationId: string | undefined,
   v: BookingFields,
@@ -132,14 +142,21 @@ export function bookingPayload(
     time: v.time ?? "",
     party_size: v.party_size,
     name: v.name ?? "",
-    phone: v.phone ?? "",
+    ...optionalField("phone", v.phone),
   };
 }
 
-/** Like `bookingPayload`, plus the optional e-mail and note of the full booking form. */
+/**
+ * Like `bookingPayload`, plus the optional e-mail and note of the full booking form. A missing
+ * or blank phone, e-mail or note sends no key, so a guest can give only an e-mail.
+ */
 export function bookingRequestPayload(
   locationId: string | undefined,
   v: BookingFields & { email?: string | undefined; note?: string | undefined },
 ): Record<string, unknown> {
-  return { ...bookingPayload(locationId, v), email: v.email, note: v.note };
+  return {
+    ...bookingPayload(locationId, v),
+    ...optionalField("email", v.email),
+    ...optionalField("note", v.note),
+  };
 }

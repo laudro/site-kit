@@ -1,5 +1,11 @@
 # @laudrohq/site-kit
 
+## 0.14.1
+
+### Patch Changes
+
+- A guest who gives only an e-mail can send a booking request again (laudro/site-kit#5). `bookingPayload` and `bookingRequestPayload` no longer send `phone: ""`: a missing or blank phone, e-mail or note sends no key, as the API expects (a phone, an e-mail or both; `""` is refused). `contactPayload` does the same for the optional phone. Values are trimmed.
+
 ## 0.14.0
 
 ### Minor Changes

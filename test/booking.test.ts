@@ -1,3 +1,4 @@
+import { BookingRequestCreate } from "@laudrohq/contracts";
 import { describe, expect, it } from "vitest";
 import {
   bookingDays,
@@ -227,24 +228,67 @@ describe("bookingSlots", () => {
 
 describe("bookingPayload", () => {
   const v = { date: "2026-11-20", time: "19:00", party_size: 2, name: "A", phone: "1" };
-  it("adds the location and defaults missing text to empty", () => {
+  it("adds the location and defaults missing required text to empty", () => {
     expect(bookingPayload("loc", v)).toEqual({ location_id: "loc", ...v });
-    expect(bookingPayload(undefined, { party_size: undefined })).toEqual({
+    expect(bookingPayload(undefined, { party_size: undefined })).toStrictEqual({
       date: "",
       time: "",
       party_size: undefined,
       name: "",
-      phone: "",
     });
   });
+  it.each([[undefined], [""], ["   "]])("sends no phone key when the phone is %j", (phone) => {
+    expect(bookingPayload("loc", { ...v, phone })).not.toHaveProperty("phone");
+  });
   it("the request form also carries email and note", () => {
-    expect(bookingRequestPayload("loc", { ...v, email: "a@example.com", note: undefined })).toEqual(
-      {
-        location_id: "loc",
-        ...v,
-        email: "a@example.com",
-        note: undefined,
-      },
-    );
+    expect(
+      bookingRequestPayload("loc", { ...v, email: "a@example.com", note: undefined }),
+    ).toStrictEqual({ location_id: "loc", ...v, email: "a@example.com" });
+  });
+});
+
+describe("bookingRequestPayload against the API contract", () => {
+  const base = { date: "2026-11-20", time: "19:00", party_size: 2, name: "Anna" };
+  const send = (p: Record<string, unknown>) =>
+    BookingRequestCreate.safeParse({ ...p, hp: "", t: "1.abc" });
+
+  it("email only: no phone key, the API accepts it", () => {
+    const p = bookingRequestPayload(undefined, { ...base, phone: "", email: "a@example.com" });
+    expect(p).not.toHaveProperty("phone");
+    expect(JSON.parse(JSON.stringify(p))).toStrictEqual({ ...base, email: "a@example.com" });
+    expect(send(p).success).toBe(true);
+  });
+  it("email only, phone missing: no phone key, the API accepts it", () => {
+    const p = bookingRequestPayload(undefined, { ...base, email: "a@example.com" });
+    expect(p).not.toHaveProperty("phone");
+    expect(send(p).success).toBe(true);
+  });
+  it("phone only: no email key, the API accepts it", () => {
+    const p = bookingRequestPayload(undefined, { ...base, phone: "+372 5555 0000", email: "" });
+    expect(p).not.toHaveProperty("email");
+    expect(p).not.toHaveProperty("note");
+    expect(send(p).success).toBe(true);
+  });
+  it("phone and email: both sent, the API accepts it", () => {
+    const p = bookingRequestPayload(undefined, {
+      ...base,
+      phone: "+372 5555 0000",
+      email: "a@example.com",
+      note: "Window",
+    });
+    expect(p).toStrictEqual({
+      ...base,
+      phone: "+372 5555 0000",
+      email: "a@example.com",
+      note: "Window",
+    });
+    expect(send(p).success).toBe(true);
+  });
+  it("neither: the API asks for a phone or an email", () => {
+    const p = bookingRequestPayload(undefined, { ...base, phone: " ", email: "", note: "" });
+    expect(p).toStrictEqual(base);
+    const r = send(p);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.path.join("."))).toEqual(["phone"]);
   });
 });
